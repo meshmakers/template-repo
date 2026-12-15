@@ -19,7 +19,7 @@ export class LanguageService {
     this.defaultLanguage = settings.defaultLanguage;
 
     const defaultCode = settings.defaultLanguage.cultureCode;
-    this.translate.setDefaultLang(defaultCode);
+    this.translate.setFallbackLang(defaultCode);
     this.translate.use(defaultCode);
     this.currentLanguage.set(settings.defaultLanguage);
   }
