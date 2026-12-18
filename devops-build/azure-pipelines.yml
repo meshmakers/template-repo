@@ -139,7 +139,6 @@ stages:
                 script: |
                   set -e
                   docker build -f src/custom-app/Dockerfile \
-                    --build-arg OCTO_LIB_VERSION="$(OctoLibVersion)" \
                     --build-arg TELERIK_LICENSE="$(TELERIK_LICENSE)" \
                     "$(System.DefaultWorkingDirectory)"
           - task: HelmInstaller@1
