@@ -1,7 +1,8 @@
-import { EnvironmentProviders, importProvidersFrom } from '@angular/core';
+import { Provider } from '@angular/core';
 import {
   TranslateLoader,
-  TranslateModule,
+  provideTranslateLoader,
+  provideTranslateService,
 } from '@ngx-translate/core';
 import { Observable, of } from 'rxjs';
 
@@ -11,10 +12,9 @@ class FakeLoader implements TranslateLoader {
   }
 }
 
-export function provideTranslateTesting(): EnvironmentProviders {
-  return importProvidersFrom(
-    TranslateModule.forRoot({
-      loader: { provide: TranslateLoader, useClass: FakeLoader },
-    })
-  );
+/** Translation providers for unit tests: a fixed loader instead of the JSON files (ngx-translate 18 API). */
+export function provideTranslateTesting(): Provider[] {
+  return provideTranslateService({
+    loader: provideTranslateLoader(FakeLoader),
+  });
 }
