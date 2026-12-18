@@ -31,7 +31,11 @@ resources:
       ref: refs/tags/tpl-v1.22.0
 
 variables:
-  - group: ApiKeys-mm-cloud
+  # Least privilege: the registry, feed and secret-file settings of ApiKeys-mm-cloud serve publishing and the
+  # private registries. A build of the template repository itself publishes nothing and uses the public npm registry, so
+  # it never references that group (compile-time condition on the repository name). Generated apps reference it.
+  - ${{ if ne(variables['Build.Repository.Name'], 'meshmakers/template-repo') }}:
+    - group: ApiKeys-mm-cloud
   - group: OctoDefault
   # The template repository itself is never published: its image and chart are placeholders. An app generated
   # from it has another repository name and publishes as usual.
@@ -63,7 +67,8 @@ stages:
             inputs:
               versionSource: fromFile
               versionFilePath: .nvmrc
-          - template: templates/steps/download-ca.yml@pipelineTemplates
+          - ${{ if ne(variables['Build.Repository.Name'], 'meshmakers/template-repo') }}:
+            - template: templates/steps/download-ca.yml@pipelineTemplates
           - template: templates/steps/setup-telerik-license.yml@pipelineTemplates
           - template: run-tests.yml
 
@@ -108,21 +113,35 @@ stages:
           - checkout: self
             clean: true
           - template: set-version.yml
-          - template: templates/steps/download-ca.yml@pipelineTemplates
+          - ${{ if ne(variables['Build.Repository.Name'], 'meshmakers/template-repo') }}:
+            - template: templates/steps/download-ca.yml@pipelineTemplates
           - template: templates/steps/setup-telerik-license.yml@pipelineTemplates
-          - template: templates/steps/build-and-push-docker.yml@pipelineTemplates
-            parameters:
-              publicRegistryServiceConnection: $(DockerRegistryPublicAcrConnection)
-              privateRegistryName: $(DockerRegistryPrivateUri)
-              publicRegistryName: $(DockerRegistryInternalUri)
-              repository: meshmakers/custom-app
-              dockerfile: src/custom-app/Dockerfile
-              publishPullRequest: false
-              buildArgs: >-
-                --build-arg OCTO_PRIVATE_NUGET_CERTIFICATE="$(NugetPrivateServerCa)"
-                --build-arg OCTO_LIB_VERSION="$(OctoLibVersion)"
-                --build-arg NPM_PRIVATE_URI="$(NpmPrivateUri)"
-                --build-arg TELERIK_LICENSE="$(TELERIK_LICENSE)"
+          # An app generated from the template: shared step (login, build, push on main/test/r*).
+          - ${{ if ne(variables['Build.Repository.Name'], 'meshmakers/template-repo') }}:
+            - template: templates/steps/build-and-push-docker.yml@pipelineTemplates
+              parameters:
+                publicRegistryServiceConnection: $(DockerRegistryPublicAcrConnection)
+                privateRegistryName: $(DockerRegistryPrivateUri)
+                publicRegistryName: $(DockerRegistryInternalUri)
+                repository: meshmakers/custom-app
+                dockerfile: src/custom-app/Dockerfile
+                publishPullRequest: false
+                buildArgs: >-
+                  --build-arg OCTO_PRIVATE_NUGET_CERTIFICATE="$(NugetPrivateServerCa)"
+                  --build-arg OCTO_LIB_VERSION="$(OctoLibVersion)"
+                  --build-arg NPM_PRIVATE_URI="$(NpmPrivateUri)"
+                  --build-arg TELERIK_LICENSE="$(TELERIK_LICENSE)"
+          # The template repository itself: build the image to prove the Dockerfile, no registry login, no push.
+          - ${{ if not(ne(variables['Build.Repository.Name'], 'meshmakers/template-repo')) }}:
+            - task: CmdLine@2
+              displayName: 'Build image (template repository: no registry, no push)'
+              inputs:
+                script: |
+                  set -e
+                  docker build -f src/custom-app/Dockerfile \
+                    --build-arg OCTO_LIB_VERSION="$(OctoLibVersion)" \
+                    --build-arg TELERIK_LICENSE="$(TELERIK_LICENSE)" \
+                    "$(System.DefaultWorkingDirectory)"
           - task: HelmInstaller@1
             displayName: 'Install Helm'
             inputs:
