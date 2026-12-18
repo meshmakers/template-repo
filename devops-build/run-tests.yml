@@ -20,23 +20,28 @@ steps:
 
   - task: CmdLine@2
     displayName: 'Replace file: references with registry versions'
+    # An unset pipeline variable reaches the script as the literal macro text (for example the NpmPrivateUri macro). The
+    # template repository does not reference the ApiKeys-mm-cloud group (least privilege) and uses the public npm registry and its latest tag (beta and test tags exist only in the private registry).
+    env:
+      OCTO_CA_FILE: $(NugetPrivateServerCa)
+      OCTO_NPM_URI: $(NpmPrivateUri)
     inputs:
       script: |
-        export NODE_EXTRA_CA_CERTS="$(System.DefaultWorkingDirectory)/$(NugetPrivateServerCa)"
-        echo "NODE_EXTRA_CA_CERTS=$NODE_EXTRA_CA_CERTS"
-        echo "OctoLibVersion: $(OctoLibVersion)"
-        echo "NpmPrivateUri: $(NpmPrivateUri)"
+        case "$OCTO_CA_FILE" in ''|'$('*) ;; *) export NODE_EXTRA_CA_CERTS="$(System.DefaultWorkingDirectory)/$OCTO_CA_FILE"; echo "NODE_EXTRA_CA_CERTS=$NODE_EXTRA_CA_CERTS" ;; esac
+        case "$OCTO_NPM_URI" in ''|'$('*) NPM_URI="https://registry.npmjs.org"; LIB_TAG="latest" ;; *) NPM_URI="$OCTO_NPM_URI"; LIB_TAG="$(OctoLibVersion)" ;; esac
+        echo "OctoLibVersion: $LIB_TAG"
+        echo "npm registry for @meshmakers: $NPM_URI"
 
-        # Configure private registry for @meshmakers scope
-        echo "@meshmakers:registry=$(NpmPrivateUri)" > .npmrc
+        # Configure the registry for the @meshmakers scope
+        echo "@meshmakers:registry=$NPM_URI" > .npmrc
         cat .npmrc
 
         # Resolve actual version from dist-tag via private registry
-        RESOLVED_VERSION=$(npm view "@meshmakers/octo-services@$(OctoLibVersion)" version 2>&1)
-        echo "Resolved @meshmakers/octo-services@$(OctoLibVersion) -> $RESOLVED_VERSION"
+        RESOLVED_VERSION=$(npm view "@meshmakers/octo-services@$LIB_TAG" version 2>&1)
+        echo "Resolved @meshmakers/octo-services@$LIB_TAG -> $RESOLVED_VERSION"
 
         if [ -z "$RESOLVED_VERSION" ] || echo "$RESOLVED_VERSION" | grep -qi "error"; then
-          echo "##[error]Failed to resolve version from dist-tag $(OctoLibVersion)"
+          echo "##[error]Failed to resolve version from dist-tag $LIB_TAG"
           exit 1
         fi
 
@@ -79,7 +84,7 @@ steps:
   - task: CmdLine@2
     displayName: 'Run lint'
     inputs:
-      script: npm run lint
+      script: npm run lint -- --max-warnings 0
       workingDirectory: $(System.DefaultWorkingDirectory)/src/custom-app
 
   - task: CmdLine@2

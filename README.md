@@ -336,6 +336,36 @@ Before `init.sh` runs, two scripts check the template itself (both are removed b
 
 `pwsh scripts/tests/Invoke-ScriptTests.ps1` also runs the tests of `init.sh` (`scripts/tests/Init.Tests.ps1`).
 
+## Set up CI for your app
+
+`devops-build/azure-pipelines.yml` builds and tests every pull request to `main` (its `pr:` block) and every commit
+on `dev/*`, `test/*`, `main` and `r*` tags. The pipeline file alone does nothing until the definition is registered
+in Azure DevOps:
+
+1. **Register the pipeline definition with pull request validation.** In Azure DevOps choose Pipelines, New pipeline,
+   GitHub, your repository, Existing Azure Pipelines YAML file, `/devops-build/azure-pipelines.yml`. Do not leave the
+   definition unregistered: without it a pull request, a Dependabot update included, merges without any check.
+   Pull requests of forks must not get secrets (leave "Make secrets available to builds of forks" off and require a
+   comment before a fork build).
+2. **Make the check required.** In the GitHub ruleset of `main` add the status check of the definition as a required
+   check, so that a red build blocks the merge.
+3. **Provide the secrets in Azure DevOps, never in the repository:** the Telerik licence as secure file
+   `telerik-license.txt` (the pipeline exports it as the secret variable `TELERIK_LICENSE`), and the variable groups
+   `OctoDefault` and `ApiKeys-mm-cloud`.
+
+What a build runs, in three parallel stages of one pipeline:
+
+| Job | Checks |
+| --- | --- |
+| `frontend` | `npm run lint -- --max-warnings 0`, `npm run test:ci`, `npm run build:prod`, `npm run codegen:check`, `npm run test:codegen`, and the Pester suite `scripts/tests/Invoke-ScriptTests.ps1` |
+| `verifyTemplate` | `scripts/ci/verify-template.sh` (template repository only; nothing to do in an initialised app) |
+| `package` | image build, Helm chart and artifacts, after both jobs above are green |
+
+A pull request build never pushes an image or a chart: images are pushed only by builds of `main`, `test/*` and `r*`
+tags (the template repository itself never publishes). Run the same checks locally from `src/custom-app` with
+`npm run lint -- --max-warnings 0 && npm run test:ci && npm run build:prod && npm run codegen:check && npm run test:codegen`
+and `pwsh scripts/tests/Invoke-ScriptTests.ps1` in the repository root.
+
 ## Construction Kit & Blueprints
 
 The template ships an example Construction Kit model (`src/CustomAppCkModel/ConstructionKit`)

@@ -119,6 +119,27 @@ assert m, 'flag list not found'
 flags = [f.strip() for f in m.group(1).split(',') if f.strip()]
 assert flags == ['gb', 'at'], flags
 " "$APP/src/styles.scss"
+# The template repository never publishes (isMain, isTest, isRelease are false for 'meshmakers/template-repo'). That
+# exclusion is a comparison with the repository name: it must survive init unchanged and must stay one, so a generated
+# app (another repository name) publishes on main and r* tags as before.
+check "pipeline exclusion of the template repository is a repository name comparison" python3 -c "
+import re, sys
+y = open(sys.argv[1], encoding='utf-8').read()
+cmp_ = \"ne(variables['Build.Repository.Name'], 'meshmakers/template-repo')\"
+flags = [l for l in y.split('\\n') if re.match(r'\\s+value: \\\$\\{\\{ and\\(', l)]
+assert len(flags) == 3 and all(cmp_ in l for l in flags), flags
+assert not re.search(r'^ +value: (false|\\\$\\{\\{ false \\}\\})', y, re.M), 'constant instead of a comparison'
+" "$COPY/devops-build/azure-pipelines.yml"
+# The template repository references no variable group with secrets (least privilege); an app generated from it still
+# gets ApiKeys-mm-cloud (compile-time condition on the repository name, true for every other repository).
+check "ApiKeys-mm-cloud is referenced only when the repository is not the template repository" python3 -c "
+import sys
+l = open(sys.argv[1], encoding='utf-8').read().split('\\n')
+i = [k for k, x in enumerate(l) if x.strip() == '- group: ApiKeys-mm-cloud']
+assert len(i) == 1, i
+cond = l[i[0] - 1]
+assert 'ne(variables[' in cond and 'Build.Repository.Name' in cond and 'meshmakers/template-repo' in cond and 'not(' not in cond, cond
+" "$COPY/devops-build/azure-pipelines.yml"
 for removed in init.sh init.ps1 scripts/ci scripts/tests/Init.Tests.ps1 Octo.Template.sln; do
   check "template-only $removed removed" test ! -e "$COPY/$removed"
 done
