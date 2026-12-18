@@ -119,6 +119,10 @@ assert m, 'flag list not found'
 flags = [f.strip() for f in m.group(1).split(',') if f.strip()]
 assert flags == ['gb', 'at'], flags
 " "$APP/src/styles.scss"
+# The template repository never publishes (isMain, isTest, isRelease are false for 'meshmakers/template-repo'). That
+# exclusion is a comparison with the repository name: it must survive init unchanged and must stay one, so a generated
+# app (another repository name) publishes on main and r* tags as before.
+check "pipeline exclusion of the template repository is a repository name comparison" bash -c "[ \$(grep -c \"ne(variables\['Build.Repository.Name'\], 'meshmakers/template-repo')\" '$COPY/devops-build/azure-pipelines.yml') = 3 ] && ! grep -qE '^ +value: (false|\\\$\{\{ false \}\})' '$COPY/devops-build/azure-pipelines.yml'"
 for removed in init.sh init.ps1 scripts/ci scripts/tests/Init.Tests.ps1 Octo.Template.sln; do
   check "template-only $removed removed" test ! -e "$COPY/$removed"
 done
