@@ -1,5 +1,11 @@
 name: $(MajorVersion).$(MinorVersion).$(date:yyMM).$(DayOfMonth)$(rev:rrr)-$(Build.SourceBranchName)
 
+# CI of the template and of every app generated from it.
+#   - every pull request to main is built and tested (pr: block); register the pipeline definition with
+#     GitHub pull request validation, see README "Set up CI for your app"
+#   - dev/*, test/*, main and r* tags are built by the CI trigger
+# A pull request build pushes no image and no chart: the registry steps run only on main, test/* and r* tags
+# (isMain, isTest, isRelease below; the shared docker step builds without pushing everywhere else).
 trigger:
   batch: true
   branches:
@@ -11,56 +17,112 @@ trigger:
     include:
       - 'r*'
 
+pr:
+  branches:
+    include:
+      - main
+
 resources:
   repositories:
     - repository: pipelineTemplates
       type: github
       name: meshmakers/octo-pipeline-templates
       endpoint: meshmakers-access-token
-      ref: refs/tags/tpl-v1.9.0 # planned tag (resolve-octo-release-tools.yml); not set yet
+      ref: refs/tags/tpl-v1.22.0
 
 variables:
-  - group: GitSSHGroup
   - group: ApiKeys-mm-cloud
   - group: OctoDefault
+  # The template repository itself is never published: its image and chart are placeholders. An app generated
+  # from it has another repository name and publishes as usual.
   - name: isRelease
-    value: ${{ startsWith(variables['Build.SourceBranch'], 'refs/tags/r') }}
+    value: ${{ and(startsWith(variables['Build.SourceBranch'], 'refs/tags/r'), ne(variables['Build.Repository.Name'], 'meshmakers/template-repo')) }}
   - name: isMain
-    value: ${{ eq(variables['Build.SourceBranch'], 'refs/heads/main') }}
+    value: ${{ and(eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Repository.Name'], 'meshmakers/template-repo')) }}
   - name: isTest
-    value: ${{ startsWith(variables['Build.SourceBranch'], 'refs/heads/test') }}
+    value: ${{ and(startsWith(variables['Build.SourceBranch'], 'refs/heads/test'), ne(variables['Build.Repository.Name'], 'meshmakers/template-repo')) }}
   - name: OctoLibVersion
     value: 'beta' # overridden at runtime by update-build-number.yml (beta/test/latest)
 
 stages:
   - stage: Build
     jobs:
+      # Lint (no warnings), unit tests, production build and GraphQL checks of the app as it is in this
+      # repository, plus the Pester tests of the tenant scripts.
       - job: frontend
-        displayName: Frontend Build
+        displayName: Frontend Build and Tests
         pool:
           name: meshmakers-ci-agents
         steps:
           - template: templates/steps/update-build-number.yml@pipelineTemplates
           - checkout: self
             clean: true
-            submodules: recursive
           - template: set-version.yml
-          - task: InstallSSHKey@0
+          - task: NodeTool@0
+            displayName: 'Install Node.js (.nvmrc)'
             inputs:
-              knownHostsEntry: '$(SSHKnownHosts)'
-              sshPublicKey: '$(SSHPublicKey)'
-              sshPassphrase: '$(SSHPassphrase)'
-              sshKeySecureFile: '$(SSHPrivateKeyFile)'
-          - template: download-ca.yml
-          - template: setup-telerik-license.yml
+              versionSource: fromFile
+              versionFilePath: .nvmrc
+          - template: templates/steps/download-ca.yml@pipelineTemplates
+          - template: templates/steps/setup-telerik-license.yml@pipelineTemplates
           - template: run-tests.yml
-          - template: build-and-push-docker-image.yml
+
+      # Initialises a copy of the template the way a partner or an AI agent does and builds that copy.
+      # scripts/ci/verify-template.sh is removed by init.sh, so in a generated app the step does nothing.
+      - job: verifyTemplate
+        displayName: Verify Template (init.sh and generated app)
+        pool:
+          name: meshmakers-ci-agents
+        steps:
+          - checkout: self
+            clean: true
+          - task: NodeTool@0
+            displayName: 'Install Node.js (.nvmrc)'
+            inputs:
+              versionSource: fromFile
+              versionFilePath: .nvmrc
+          - template: templates/steps/setup-telerik-license.yml@pipelineTemplates
+          - task: CmdLine@2
+            displayName: 'scripts/ci/verify-template.sh'
+            inputs:
+              script: |
+                if [ ! -f scripts/ci/verify-template.sh ]; then
+                  echo "scripts/ci/verify-template.sh not found: this repository is an initialised app, nothing to verify."
+                  exit 0
+                fi
+                bash scripts/ci/verify-template.sh
+            env:
+              TELERIK_LICENSE: $(TELERIK_LICENSE)
+
+      # Image, chart and artifacts. Pushes only on main, test/* and r* tags (never in a pull request build and
+      # never for the template repository itself); everywhere else the image is built and not pushed.
+      - job: package
+        displayName: Image, Chart and Artifacts
+        dependsOn:
+          - frontend
+          - verifyTemplate
+        pool:
+          name: meshmakers-ci-agents
+        steps:
+          - template: templates/steps/update-build-number.yml@pipelineTemplates
+          - checkout: self
+            clean: true
+          - template: set-version.yml
+          - template: templates/steps/download-ca.yml@pipelineTemplates
+          - template: templates/steps/setup-telerik-license.yml@pipelineTemplates
+          - template: templates/steps/build-and-push-docker.yml@pipelineTemplates
             parameters:
-              PublicRegistryServiceConnection: $(DockerRegistryPublicAcrConnection)
-              PrivateRegistryName: $(DockerRegistryPrivateUri)
-              PublicRegistryName: $(DockerRegistryInternalUri)
-              Repository: meshmakers/custom-app
-              Dockerfile: src/custom-app/Dockerfile
+              publicRegistryServiceConnection: $(DockerRegistryPublicAcrConnection)
+              privateRegistryName: $(DockerRegistryPrivateUri)
+              publicRegistryName: $(DockerRegistryInternalUri)
+              repository: meshmakers/custom-app
+              dockerfile: src/custom-app/Dockerfile
+              publishPullRequest: false
+              buildArgs: >-
+                --build-arg OCTO_PRIVATE_NUGET_CERTIFICATE="$(NugetPrivateServerCa)"
+                --build-arg OCTO_LIB_VERSION="$(OctoLibVersion)"
+                --build-arg NPM_PRIVATE_URI="$(NpmPrivateUri)"
+                --build-arg TELERIK_LICENSE="$(TELERIK_LICENSE)"
           - task: HelmInstaller@1
             displayName: 'Install Helm'
             inputs:
@@ -73,7 +135,7 @@ stages:
               chartVersion: '$(BuildNumberShort)'
               destination: '$(Build.artifactstagingdirectory)'
               arguments: '--app-version $(Build.BuildNumber) --dependency-update'
-          - template: handle-artifacts.yml
+          - template: templates/steps/handle-artifacts.yml@pipelineTemplates
 
       # ─── Construction Kit + Blueprint catalogs ──────────────────────────
       # Uncomment after ./init.sh, once src/CustomAppCkModel and

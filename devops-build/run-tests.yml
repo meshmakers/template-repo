@@ -79,7 +79,7 @@ steps:
   - task: CmdLine@2
     displayName: 'Run lint'
     inputs:
-      script: npm run lint
+      script: npm run lint -- --max-warnings 0
       workingDirectory: $(System.DefaultWorkingDirectory)/src/custom-app
 
   - task: CmdLine@2
