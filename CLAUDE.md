@@ -186,6 +186,7 @@ Edit `src/app/services/my-command-settings.service.ts` to add/modify navigation 
   `templates/steps/validate-and-publish-blueprints.yml` of `octo-pipeline-templates` (job `catalogs` in `devops-build/azure-pipelines.yml`,
   commented out in the template). No repo-local publish scripts, no catalog names in this repo.
 - Published versions are immutable: bump `modelId` / `blueprintId` whenever the content changes
+- The CK project targets `net11.0` (`Directory.Build.props`, SDK 11.0.100+ from `global.json`); the `Meshmakers.Octo.*` `0.1.*` packages ship only for net11.0 (NU1202 on net10.0). The Dockerfile build stage uses `meshmakers/dotnet_sdk-node:<version>-net11`
 - Never publish CK models from `dotnet build` in CI — pass `/p:OctoPublishCkModel=false` if a step builds the csproj
 
 ## Project Structure

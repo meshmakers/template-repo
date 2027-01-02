@@ -2,7 +2,7 @@ FROM nginx:1.31.11-alpine AS base
 WORKDIR /usr/share/nginx/html
 EXPOSE 80
 
-FROM --platform=$BUILDPLATFORM meshmakers/dotnet_sdk-node:1.4.0.0 AS build
+FROM --platform=$BUILDPLATFORM meshmakers/dotnet_sdk-node:1.6.0.0-net11 AS build
 
 ARG TELERIK_LICENSE
 ENV TELERIK_LICENSE=${TELERIK_LICENSE}

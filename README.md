@@ -87,6 +87,8 @@ app remembers that choice in the browser. Change colours through the `--theme-*`
   its services are reached at `https://identity.127-0-0-1.nip.io`, `https://assets.127-0-0-1.nip.io` and so on
 - **octo-cli 3.5.0 or newer**, logged in to that stack (`om-login-local.ps1` of getting-started does this)
 - **PowerShell 7.4+** for the `scripts/om_*.ps1` helpers
+- **.NET SDK 11** (`global.json` selects 11.0.100 or a later 11.0 feature band) only to build the Construction Kit
+  project `src/CustomAppCkModel` (`net11.0`, see "Construction Kit & Blueprints"); the Angular app needs no .NET
 - **Your own Telerik licence for Kendo UI for Angular.** The app uses Kendo UI, a commercial component library, and
   `npm start` and `npm run build:prod` stop without a licence. We do not provide a key. Telerik offers a
   [free 30-day trial](https://www.telerik.com/try/kendo-angular-ui) (no credit card needed); with a trial or a
@@ -377,6 +379,9 @@ Build the model locally (compiles it and publishes it to your local catalog):
 ```bash
 dotnet build src/CustomAppCkModel/CustomAppCkModel.csproj
 ```
+
+The project targets `net11.0` (`Directory.Build.props`) and needs the .NET 11 SDK. The `Meshmakers.Octo.*` packages of
+the `0.1.*` line ship for `net11.0` only, so a restore with a `net10.0` target fails with NU1202.
 
 ### Publishing
 
